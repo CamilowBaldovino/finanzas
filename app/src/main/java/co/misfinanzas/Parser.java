@@ -1,0 +1,116 @@
+package co.misfinanzas;
+
+import java.text.Normalizer;
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** Convierte un SMS del banco en un movimiento. No depende de Android, para poder probarlo aparte. */
+class Parser {
+    static final int GASTO = 1, INGRESO = 2, TRANSFERENCIA = 3, RETIRO = 4, RECHAZADO = 5;
+
+    static class Mov { int tipo; String banco; long centavos; String comercio; }
+
+    private static final String NUM = "(\\d[\\d.,]*\\d|\\d)";
+    private static final Pattern RECHAZO = Pattern.compile("no te alcanzo[^\\d$]{0,30}\\$?\\s*" + NUM);
+    private static final Pattern VERBO = Pattern.compile(
+            "\\b(pagaste|compraste|transferiste|enviaste|retiraste|recibiste)\\b[^\\d$]{0,45}\\$?\\s*" + NUM);
+    private static final Pattern EN = Pattern.compile("^\\s*(?:pesos\\s+)?en\\s+(.+?)(?=\\s+con tu\\b|,?\\s+el \\d|,|\\.\\s|\\.?$)");
+    private static final Pattern DESTINO = Pattern.compile("\\ba\\s+(.+?)(?=,?\\s+el \\d|\\.\\s|\\.?$)");
+    private static final Pattern ORIGEN = Pattern.compile("\\bde\\s+(.+?)(?=\\s+en tu\\b|,?\\s+el \\d|,|\\.\\s|\\.?$)");
+
+    static String plano(String s) {
+        return Normalizer.normalize(s, Normalizer.Form.NFD).replaceAll("\\p{M}", "")
+                .replaceAll("\\s+", " ").trim();
+    }
+
+    static String banco(String remitente, String texto) {
+        String r = remitente == null ? "" : remitente.replaceAll("\\s", "");
+        // Los bancos escriben desde codigos cortos; un celular normal imitando al banco se ignora.
+        if (!r.matches("\\d{3,6}")) return null;
+        String t = plano(texto).toLowerCase(Locale.ROOT);
+        if (t.startsWith("nequi")) return "Nequi";
+        if (t.startsWith("daviplata")) return "DaviPlata";
+        if (t.startsWith("bancolombia")) return "Bancolombia";
+        switch (r) {
+            case "890806": return "Nequi";
+            case "85888": return "DaviPlata";
+            case "85540": case "85784": return "Bancolombia";
+        }
+        return null;
+    }
+
+    /** 72.068,29 | 8,000.00 | 9,250 | 23.020,00 -> centavos. Devuelve -1 si no es un numero. */
+    static long monto(String s) {
+        s = s.replaceAll("[^\\d.,]", "").replaceAll("[.,]+$", "");
+        int i = Math.max(s.lastIndexOf('.'), s.lastIndexOf(','));
+        String entero = s, dec = "00";
+        if (i >= 0 && s.length() - i - 1 <= 2) { entero = s.substring(0, i); dec = (s.substring(i + 1) + "0").substring(0, 2); }
+        entero = entero.replaceAll("\\D", "");
+        if (entero.isEmpty() || entero.length() > 12) return -1;
+        return Long.parseLong(entero) * 100 + Long.parseLong(dec);
+    }
+
+    static Mov leer(String remitente, String original) {
+        String banco = banco(remitente, original);
+        if (banco == null) return null;
+        String texto = plano(original), t = texto.toLowerCase(Locale.ROOT);
+        Mov m = new Mov();
+        m.banco = banco;
+        Matcher x = RECHAZO.matcher(t);
+        String num;
+        if (x.find()) { m.tipo = RECHAZADO; num = x.group(1); }
+        else {
+            x = VERBO.matcher(t);
+            if (!x.find()) return null;
+            num = x.group(2);
+            switch (x.group(1)) {
+                case "recibiste": m.tipo = INGRESO; break;
+                case "transferiste": case "enviaste": m.tipo = TRANSFERENCIA; break;
+                case "retiraste": m.tipo = RETIRO; break;
+                default: m.tipo = GASTO;
+            }
+        }
+        m.centavos = monto(num);
+        if (m.centavos <= 0) return null;
+        String restoMin = t.substring(x.end()), resto = texto.substring(x.end());
+        Matcher c = (m.tipo == TRANSFERENCIA ? DESTINO : m.tipo == INGRESO ? ORIGEN : EN).matcher(restoMin);
+        if (c.find()) m.comercio = limpiar(resto.substring(c.start(1), c.end(1)));
+        if (m.comercio == null || m.comercio.isEmpty())
+            m.comercio = m.tipo == INGRESO ? "Dinero recibido" : m.tipo == TRANSFERENCIA ? "Transferencia"
+                    : m.tipo == RETIRO ? "Retiro" : "Compra con " + banco;
+        return m;
+    }
+
+    static String limpiar(String s) {
+        Matcher cta = Pattern.compile("(?i)^la cuenta \\*?\\d*?(\\d{4})$").matcher(s.trim());
+        if (cta.find()) return "Cuenta *" + cta.group(1);
+        s = s.replaceFirst("(?i)^(payu|dlo|ebanx|paypal|mercadopago|mercado pago|bold)\\s*\\*\\s*", "");
+        s = s.replace('*', ' ').replaceAll("\\s+", " ").trim();
+        return s.length() > 40 ? s.substring(0, 40).trim() : s;
+    }
+
+    /** Mensaje de banco con plata adentro que no supimos leer (no codigos de seguridad). */
+    static boolean pareceMovimiento(String remitente, String original) {
+        return banco(remitente, original) != null && original.contains("$")
+                && !plano(original).toLowerCase(Locale.ROOT).matches(".*\\b(codigo|clave)\\b.*");
+    }
+
+    static final String[] CATEGORIAS = {"Mercado", "Comida", "Transporte", "Suscripciones", "Servicios", "Salud", "Compras", "Transferencias", "Otros"};
+    private static final String[][] CLAVES = {
+            {"Mercado", "ara", "d1", "exito", "olimpica", "carulla", "jumbo", "metro", "isimo", "makro", "surtimax", "supermercado", "surtimayorista"},
+            {"Suscripciones", "netflix", "spotify", "claude", "anthropic", "openai", "chatgpt", "disney", "hbo", "max", "youtube", "icloud", "crunchyroll", "xbox", "playstation", "google one", "prime video", "canva"},
+            {"Comida", "rappi", "restaurante", "mcdonald", "burger", "frisby", "kfc", "pizza", "cafe", "panaderia", "juan valdez", "tostao"},
+            {"Transporte", "uber", "didi", "indrive", "cabify", "terpel", "primax", "texaco", "biomax", "transmilenio", "peaje", "parqueadero"},
+            {"Servicios", "claro", "movistar", "tigo", "wom", "etb", "epm", "enel", "vanti", "acueducto", "gases", "afinia", "air-e"},
+            {"Salud", "drogueria", "farmacia", "farmatodo", "cruz verde", "eps", "clinica"},
+            {"Compras", "falabella", "mercado libre", "mercadolibre", "amazon", "homecenter", "alkosto", "ktronix", "temu", "shein", "zara"}};
+
+    static String categoria(String comercio, int tipo) {
+        if (tipo == INGRESO) return "Ingreso";
+        if (tipo == TRANSFERENCIA) return "Transferencias";
+        String c = " " + plano(comercio).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9-]", " ") + " ";
+        for (String[] g : CLAVES) for (int i = 1; i < g.length; i++) if (c.contains(" " + g[i] + " ")) return g[0];
+        return "Otros";
+    }
+}

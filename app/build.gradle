@@ -1,0 +1,17 @@
+plugins { id "com.android.application" }
+android {
+    namespace "co.misfinanzas"
+    compileSdk 35
+    defaultConfig {
+        applicationId "co.misfinanzas"
+        minSdk 29
+        targetSdk 34
+        versionCode 1
+        versionName "1.0"
+    }
+    // Llave fija: permite instalar versiones nuevas encima sin perder los datos.
+    signingConfigs { fija { storeFile file("firma.jks"); storePassword "misfinanzas"; keyAlias "app"; keyPassword "misfinanzas" } }
+    buildTypes { debug { signingConfig signingConfigs.fija } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { abortOnError false }
+}
