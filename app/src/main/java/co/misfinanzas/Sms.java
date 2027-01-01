@@ -9,7 +9,7 @@ import android.net.Uri;
 /** Lee los SMS de los bancos desde la bandeja. Se puede repetir sin duplicar nada. */
 class Sms {
     /** Subir este numero cuando el lector aprenda formatos nuevos: relee los ultimos 4 meses. */
-    private static final int LECTOR = 2;
+    private static final int LECTOR = 3;
 
     static boolean permiso(Context c) {
         return c.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
@@ -35,15 +35,7 @@ class Sms {
                     continue;
                 }
                 db.noEsRaro(clave);
-                String cat = p.tipo == Parser.RETIRO ? "Retiro" : db.categoriaDe(p.comercio, p.tipo);
-                long id = db.agregar(clave, fecha, p.tipo, p.banco, p.centavos, p.comercio, cat, texto, p.tipo == Parser.RETIRO);
-                if (id < 0) continue;
-                nuevos++;
-                if (p.tipo == Parser.RETIRO)
-                    db.agregar(clave + ":e", fecha, Parser.INGRESO, "Efectivo", p.centavos, "Retiro de " + p.banco, "Retiro", texto, true);
-                db.emparejar(id);
-                if (p.tipo == Parser.GASTO) db.pagoDeSub(p.comercio, fecha, p.centavos);
-                if (ahora - fecha < 15 * 60000L) Avisos.movimiento(c, id);
+                if (Registro.guardar(c, p, clave, fecha, texto, false)) nuevos++;
             }
         }
         db.cfg("ultima", ahora);

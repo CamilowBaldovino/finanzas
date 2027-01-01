@@ -13,7 +13,8 @@ class Parser {
 
     private static final String NUM = "(\\d[\\d.,]*\\d|\\d)";
     private static final Pattern RECHAZO = Pattern.compile("no te alcanzo[^\\d$]{0,30}\\$?\\s*" + NUM);
-    private static final String QUE = "\\b(pagaste|compraste|transferiste|enviaste|retiraste|recibiste)\\b";
+    private static final String QUE = "\\b(pagaste|compraste|transferiste|enviaste|retiraste|sacaste|recibiste"
+            + "|te envio|te enviaron|te transfirio|te transfirieron|te llego|te llegaron|te consignaron|te paso|te pasaron|hiciste un pago|hiciste una compra)\\b";
     /** En orden: monto con $ cerca; monto pegado al verbo; monto con $ lejos (nombre en medio); monto sin $. */
     private static final Pattern[] VERBOS = {
             Pattern.compile(QUE + "([^\\d$]{0,45})\\$\\s*" + NUM),
@@ -60,7 +61,11 @@ class Parser {
 
     static Mov leer(String remitente, String original) {
         String banco = banco(remitente, original);
-        if (banco == null) return null;
+        return banco == null ? null : leerDe(banco, original);
+    }
+
+    /** Para mensajes cuyo banco ya se conoce, como las notificaciones de su propia app. */
+    static Mov leerDe(String banco, String original) {
         String texto = plano(original), t = texto.toLowerCase(Locale.ROOT);
         Mov m = new Mov();
         m.banco = banco;
@@ -73,9 +78,10 @@ class Parser {
             if (!hay) return null;
             num = x.group(3);
             switch (x.group(1)) {
-                case "recibiste": m.tipo = INGRESO; break;
+                case "recibiste": case "te envio": case "te enviaron": case "te transfirio": case "te transfirieron":
+                case "te llego": case "te llegaron": case "te consignaron": case "te paso": case "te pasaron": m.tipo = INGRESO; break;
                 case "transferiste": case "enviaste": m.tipo = TRANSFERENCIA; break;
-                case "retiraste": m.tipo = RETIRO; break;
+                case "retiraste": case "sacaste": m.tipo = RETIRO; break;
                 default: m.tipo = GASTO;
             }
         }
@@ -86,6 +92,11 @@ class Parser {
             // El nombre puede venir antes del monto: "recibiste una transferencia de ANA por $..."
             Matcher antes = (m.tipo == INGRESO ? DE_ANTES : A_ANTES).matcher(x.group(2));
             if (antes.find()) m.comercio = limpiar(texto.substring(x.start(2) + antes.start(1), x.start(2) + antes.end(1)));
+            // "JUAN PEREZ te envio $..."
+            if (m.comercio == null && (x.group(1).equals("te envio") || x.group(1).equals("te transfirio") || x.group(1).equals("te paso"))) {
+                String quien = limpiar(texto.substring(0, x.start()).replaceFirst("(?s)^.*[.:!,]", ""));
+                if (!quien.isEmpty()) m.comercio = quien;
+            }
             int punto = restoMin.indexOf(". ");
             if (punto >= 0) { restoMin = restoMin.substring(0, punto); resto = resto.substring(0, punto); }
         }
@@ -107,7 +118,11 @@ class Parser {
 
     /** Mensaje de banco con plata adentro que no supimos leer (no codigos de seguridad). */
     static boolean pareceMovimiento(String remitente, String original) {
-        return banco(remitente, original) != null && original.contains("$")
+        return banco(remitente, original) != null && tienePlata(original);
+    }
+
+    static boolean tienePlata(String original) {
+        return original.contains("$")
                 && !plano(original).toLowerCase(Locale.ROOT).matches(".*\\b(codigo|clave)\\b.*");
     }
 

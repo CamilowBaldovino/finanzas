@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DatePickerDialog;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
@@ -13,6 +14,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.service.notification.NotificationListenerService;
 import android.text.InputType;
 import android.text.TextUtils;
 import android.util.Log;
@@ -69,6 +71,8 @@ public class MainActivity extends Activity {
 
         Avisos.programar(this);
         if (!Sms.permiso(this)) pedirPermisos();
+        // Si el sistema corto el lector de notificaciones, lo vuelve a conectar.
+        if (Notificaciones.permiso(this)) NotificationListenerService.requestRebind(new ComponentName(this, Notificaciones.class));
         pintar();
     }
 
@@ -119,6 +123,14 @@ public class MainActivity extends Activity {
             c.addView(txt("Sin él no puedo registrar tus compras solo. Los mensajes se leen aquí y no salen del teléfono. Si Android no te deja, abre los ajustes de la app, toca los tres puntos y elige Permitir ajustes restringidos.", 14, suave, false));
             c.addView(boton("Dar permiso", v -> pedirPermisos()));
             c.addView(enlace("Abrir ajustes de la app", v -> abrirAjustes()));
+        }
+
+        if (!Notificaciones.permiso(this) && db.cfgNum("sinNotif") == 0) {
+            LinearLayout c = tarjeta();
+            c.addView(txt("Leer avisos de tus bancos", 17, tinta, true));
+            c.addView(txt("Registra lo que Nequi, Bancolombia y DaviPlata avisan por notificación y no por SMS. Android da acceso a todas las notificaciones, pero solo leo las de esas apps.", 14, suave, false));
+            c.addView(boton("Activar", v -> abrirNotificaciones()));
+            c.addView(enlace("Ahora no", v -> { db.cfg("sinNotif", 1); pintar(); }));
         }
 
         LinearLayout s = tarjeta();
@@ -323,6 +335,11 @@ public class MainActivity extends Activity {
         x.addView(txt("Abre los ajustes de la app, activa Inicio automático y pon Ahorro de batería en Sin restricciones. Si no aparecen compras, revisa también en Otros permisos que los SMS de servicio estén permitidos.", 14, suave, false));
         x.addView(boton("Abrir ajustes de la app", v -> abrirAjustes()));
 
+        LinearLayout n = tarjeta();
+        n.addView(txt("Notificaciones de bancos: " + (Notificaciones.permiso(this) ? "activadas" : "desactivadas"), 17, tinta, true));
+        n.addView(txt("Busca Mis Finanzas en la lista y cambia el acceso cuando quieras.", 14, suave, false));
+        n.addView(boton("Abrir acceso a notificaciones", v -> abrirNotificaciones()));
+
         List<String> raros = db.raros();
         LinearLayout r = tarjeta();
         r.addView(txt("Mensajes sin entender: " + raros.size(), 17, tinta, true));
@@ -357,6 +374,8 @@ public class MainActivity extends Activity {
         s = s.replace("\"", "\"\"");
         return "\"" + (s.matches("(?s)^[=+@-].*") ? "'" : "") + s + "\"";
     }
+
+    private void abrirNotificaciones() { startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)); }
 
     private void abrirAjustes() {
         startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));

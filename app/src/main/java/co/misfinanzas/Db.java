@@ -102,6 +102,33 @@ class Db extends SQLiteOpenHelper {
         getWritableDatabase().execSQL("INSERT OR IGNORE INTO raro VALUES(?,?,?)", new Object[]{clave, fecha, texto});
     }
 
+    boolean existe(String clave) { return numero("SELECT COUNT(*) FROM mov WHERE clave=?", clave) > 0; }
+
+    /** El mismo movimiento avisado por el otro medio (SMS o notificacion). Incluye borrados, para no revivirlos. 0 si no hay. */
+    long gemelo(String banco, int tipo, long monto, long fecha, boolean buscarNotificacion) {
+        String mismos = tipo == Parser.INGRESO ? "=2" : tipo == Parser.RECHAZADO ? "=5" : " IN (1,3,4)";
+        return numero("SELECT id FROM mov WHERE banco=? AND monto=" + monto + " AND tipo" + mismos + " AND clave" + (buscarNotificacion ? "" : " NOT")
+                + " LIKE 'n:%' AND clave NOT LIKE 'manual:%' AND clave NOT LIKE '%:e' AND ABS(fecha-" + fecha + ")<600000 ORDER BY ABS(fecha-" + fecha + ") LIMIT 1", banco);
+    }
+
+    /** La notificacion volvio a salir igual: no es otro movimiento. */
+    boolean repetida(String texto, long fecha) {
+        return numero("SELECT COUNT(*) FROM mov WHERE clave LIKE 'n:%' AND texto=? AND ABS(fecha-" + fecha + ")<120000", texto) > 0;
+    }
+
+    /** Llego el SMS de algo ya registrado por notificacion: queda un solo movimiento, con el mejor nombre. */
+    void confirmar(long id, String clave, String comercio, String categoria, String texto) {
+        List<Mov> l = movs("id=" + id, null, 1);
+        SQLiteDatabase d = getWritableDatabase();
+        d.execSQL("UPDATE mov SET clave=? WHERE id=?", new Object[]{clave, id});
+        if (!l.isEmpty() && generico(l.get(0).comercio) && !generico(comercio))
+            d.execSQL("UPDATE mov SET comercio=?, categoria=?, texto=? WHERE id=?", new Object[]{comercio, categoria, texto, id});
+    }
+
+    static boolean generico(String c) {
+        return c.startsWith("Compra con ") || c.equals("Transferencia") || c.equals("Dinero recibido") || c.equals("Retiro");
+    }
+
     void noEsRaro(String clave) { getWritableDatabase().execSQL("DELETE FROM raro WHERE clave=?", new Object[]{clave}); }
 
     List<String> raros() {
