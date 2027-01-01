@@ -8,6 +8,9 @@ import android.net.Uri;
 
 /** Lee los SMS de los bancos desde la bandeja. Se puede repetir sin duplicar nada. */
 class Sms {
+    /** Subir este numero cuando el lector aprenda formatos nuevos: relee los ultimos 4 meses. */
+    private static final int LECTOR = 2;
+
     static boolean permiso(Context c) {
         return c.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
     }
@@ -16,7 +19,7 @@ class Sms {
         if (!permiso(c)) return 0;
         Db db = Db.de(c);
         long ahora = System.currentTimeMillis(), ultima = db.cfgNum("ultima");
-        long desde = ultima == 0 ? ahora - 120 * Db.DIA : ultima - 2 * Db.DIA;
+        long desde = ultima == 0 || db.cfgNum("lector") < LECTOR ? ahora - 120 * Db.DIA : ultima - 2 * Db.DIA;
         int nuevos = 0;
         try (Cursor q = c.getContentResolver().query(Uri.parse("content://sms/inbox"), new String[]{"address", "body", "date"},
                 "date>?", new String[]{String.valueOf(desde)}, "date ASC")) {
@@ -31,6 +34,7 @@ class Sms {
                     if (Parser.pareceMovimiento(de, texto)) db.raro(clave, fecha, texto);
                     continue;
                 }
+                db.noEsRaro(clave);
                 String cat = p.tipo == Parser.RETIRO ? "Retiro" : db.categoriaDe(p.comercio, p.tipo);
                 long id = db.agregar(clave, fecha, p.tipo, p.banco, p.centavos, p.comercio, cat, texto, p.tipo == Parser.RETIRO);
                 if (id < 0) continue;
@@ -43,6 +47,7 @@ class Sms {
             }
         }
         db.cfg("ultima", ahora);
+        db.cfg("lector", LECTOR);
         return nuevos;
     }
 }

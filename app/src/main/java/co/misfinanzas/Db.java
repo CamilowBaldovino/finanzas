@@ -102,6 +102,8 @@ class Db extends SQLiteOpenHelper {
         getWritableDatabase().execSQL("INSERT OR IGNORE INTO raro VALUES(?,?,?)", new Object[]{clave, fecha, texto});
     }
 
+    void noEsRaro(String clave) { getWritableDatabase().execSQL("DELETE FROM raro WHERE clave=?", new Object[]{clave}); }
+
     List<String> raros() {
         List<String> r = new ArrayList<>();
         try (Cursor c = getReadableDatabase().rawQuery("SELECT texto FROM raro ORDER BY fecha DESC LIMIT 30", null)) {
